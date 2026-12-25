@@ -1,0 +1,58 @@
+name: Personal debug APK
+
+# Builds an installable debug APK (installs beside the store RunnerUp as org.runnerup.debug)
+# and runs the unit tests, for every branch except master.
+on:
+  push:
+    branches-ignore:
+      - master
+  workflow_dispatch:
+
+env:
+  ANDROID_API: 37.1
+  ANDROID_BUILD_TOOLS: 37.0.0
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          lfs: true
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Setup Android SDK
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> $GITHUB_PATH
+
+      - name: Install Android SDK components
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-${{ env.ANDROID_API }}" "build-tools;${{ env.ANDROID_BUILD_TOOLS }}"
+
+      - name: Unit tests
+        run: chmod +x gradlew && ./gradlew :app:testLatestDebugUnitTest
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleLatestDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: runnerup-debug-apk
+          path: app/build/outputs/apk/latest/debug/*.apk
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/

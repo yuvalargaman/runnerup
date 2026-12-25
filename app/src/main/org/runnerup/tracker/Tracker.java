@@ -127,6 +127,18 @@ public class Tracker extends Service implements LocationListenerCompat, Constant
   // Last location given by LocationManager when in state STARTED
   private Location mLastLocationStarted = null;
 
+  // Turns GPS fixes into distance (Doppler speed based, jitter and bad fixes filtered)
+  private final DistanceIntegrator mDistance = new DistanceIntegrator();
+
+  // Extra workout ticks: one at every fix and one at the predicted end of a distance step,
+  // so a step ends (and the cue is played) at the crossing, not at the next 500 ms UI tick.
+  private final Runnable mWorkoutTick =
+      () -> {
+        if (workout != null && state.get() == TrackerState.STARTED) {
+          workout.onTick();
+        }
+      };
+
   private SQLiteDatabase mDB = null;
   private PersistentGpsLoggerListener mDBWriter = null;
   private PowerManager.WakeLock mWakeLock = null;
@@ -372,6 +384,7 @@ public class Tracker extends Service implements LocationListenerCompat, Constant
     mHeartbeatNanos = 0;
     mMaxHR = 0;
     mLastLocationStarted = null;
+    mDistance.reset();
 
     // New location update will be tagged with START
     setNextLocationType(DB.LOCATION.TYPE_START);
@@ -698,7 +711,7 @@ public class Tracker extends Service implements LocationListenerCompat, Constant
       if (internal || state.get() == TrackerState.STARTED) {
         if (!internal) {
           mElapsedTimeNanos += timeDiffNanos;
-          mElapsedDistance += distDiff;
+          mElapsedDistance += mDistance.increment(arg0);
         }
         if (hrValue != null && hrValue > 0) {
           mHeartbeats += (hrValue * timeDiffNanos) / (double) (60 * 1000 * NANO_IN_MILLI);
@@ -740,11 +753,55 @@ public class Tracker extends Service implements LocationListenerCompat, Constant
     }
 
     if (!internal) {
+      if (mLastLocation == null) {
+        // first fix: just set the anchor
+        mDistance.anchor(arg0);
+      } else if (state.get() != TrackerState.STARTED) {
+        // keep the anchor current while paused, so nothing is counted across the pause
+        mDistance.anchor(arg0);
+      }
       mLastLocation = arg0;
       if (state.get() == TrackerState.STARTED) {
         mLastLocationStarted = arg0;
+        scheduleWorkoutTicks();
       }
     }
+  }
+
+  private void scheduleWorkoutTicks() {
+    if (workout == null) {
+      return;
+    }
+    handler.removeCallbacks(mWorkoutTick);
+    handler.post(mWorkoutTick);
+    long ms = workout.getMsToDistanceBoundary();
+    if (ms >= 0 && ms < 3000) {
+      handler.postDelayed(mWorkoutTick, ms);
+    }
+  }
+
+  /**
+   * @return the speed (m/s) to project the distance forward from the last fix, 0 if unknown
+   */
+  public double getProjectionSpeed() {
+    Location l = mLastLocation;
+    if (l == null || state.get() != TrackerState.STARTED) {
+      return 0;
+    }
+    double v = l.hasSpeed() ? l.getSpeed() : mCurrentSpeed;
+    return v < DistanceIntegrator.MIN_MOVING_SPEED_MS ? 0 : v;
+  }
+
+  /**
+   * @return seconds since the last fix that time/distance were updated at, capped at 2 s
+   */
+  public double getSecondsSinceLastFix() {
+    Location l = mLastLocationStarted;
+    if (l == null || state.get() != TrackerState.STARTED) {
+      return 0;
+    }
+    double s = (SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1e9;
+    return Math.max(0, Math.min(2.0, s));
   }
 
   private void liveLog(int type) {

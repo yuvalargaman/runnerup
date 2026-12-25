@@ -179,14 +179,18 @@ public class Step implements TickComponent {
 
   @Override
   public void onStart(Scope what, Workout s) {
-    double time = s.getTime(Scope.ACTIVITY);
-    double dist = s.getDistance(Scope.ACTIVITY);
+    // Start exactly where the previous step/lap crossed its target, if known
+    double time = s.hasBoundary() ? s.getBoundaryTime() : s.getTime(Scope.ACTIVITY);
+    double dist = s.hasBoundary() ? s.getBoundaryDistance() : s.getDistance(Scope.ACTIVITY);
     double beats = s.getHeartbeats(Scope.ACTIVITY);
 
     if (what == Scope.STEP) {
       stepStartTime = time;
       stepStartDistance = dist;
       stepStartHeartbeats = beats;
+      fixTime = s.getTime(Scope.ACTIVITY);
+      fixDist = s.getDistance(Scope.ACTIVITY);
+      prevFixTime = -1;
       if (s.isPaused()) s.tracker.pause();
       else s.tracker.resume();
     } else if (what == Scope.LAP) {
@@ -271,9 +275,14 @@ public class Step implements TickComponent {
     }
   }
 
-  private double mPrevTickLapDistance = 0;
-  private double mPrevTickStepDistance = 0;
   private double mPrevTickStepTime = 0;
+
+  // The last two GPS-fix samples (activity time s, activity distance m). Time and distance only
+  // move when a fix arrives, so these are the points to interpolate a crossing between.
+  private double fixTime = -1;
+  private double fixDist = 0;
+  private double prevFixTime = -1;
+  private double prevFixDist = 0;
 
   /**
    * @return true if finished
@@ -290,15 +299,64 @@ public class Step implements TickComponent {
     return false;
   }
 
-  private boolean exceedDistance(
-      double distance, double prevDistance, double refDist, double time) {
-    return distance >= refDist
-        ||
-        // autolap if this point is closer to the limit then next point
-        // (assuming the time/speed is is the same to next tick, but this should even out)
-        prevDistance > 0
-            && time > mPrevTickStepTime
-            && (distance + (distance - prevDistance) / 2) >= refDist;
+  private void sampleFix(Workout s) {
+    double t = s.getTime(Scope.ACTIVITY);
+    if (t != fixTime) {
+      prevFixTime = fixTime;
+      prevFixDist = fixDist;
+      fixTime = t;
+      fixDist = s.getDistance(Scope.ACTIVITY);
+    }
+  }
+
+  /**
+   * Where (activity time, activity distance) the activity distance reaches startDist + target.
+   *
+   * <p>If a fix has already gone past the target, the crossing is interpolated between that fix
+   * and the one before. If not, the distance is projected forward from the last fix at the current
+   * GPS speed, so the step can end at the crossing instead of up to a second later at the next fix.
+   *
+   * @return {time, distance} or null if not reached yet
+   */
+  private double[] crossing(Workout s, double startDist, double target) {
+    double goal = startDist + target;
+    if (fixDist >= goal) {
+      double t = fixTime;
+      if (prevFixTime >= 0 && fixTime > prevFixTime && prevFixDist < goal) {
+        t = prevFixTime + (goal - prevFixDist) / (fixDist - prevFixDist) * (fixTime - prevFixTime);
+      }
+      return new double[] {t, goal};
+    }
+    double v = s.getProjectionSpeed();
+    if (v > 0 && fixDist + v * s.getSecondsSinceLastFix() >= goal) {
+      return new double[] {fixTime + (goal - fixDist) / v, goal};
+    }
+    return null;
+  }
+
+  /**
+   * @return ms until this step or its autolap is predicted to reach its distance, -1 if none
+   */
+  long getMsToDistanceBoundary(Workout w) {
+    double v = w.getProjectionSpeed();
+    if (v <= 0) {
+      return -1;
+    }
+    double d = w.getDistance(Scope.ACTIVITY);
+    double remaining = Double.MAX_VALUE;
+    if (durationType == Dimension.DISTANCE) {
+      remaining = stepStartDistance + durationValue - d;
+    }
+    if (getAutolap() > 0) {
+      remaining = Math.min(remaining, lapStartDistance + getAutolap() - d);
+    }
+    if (remaining == Double.MAX_VALUE) {
+      return -1;
+    }
+    if (remaining <= 0) {
+      return 0;
+    }
+    return (long) Math.ceil(remaining / v * 1000);
   }
 
   private boolean checkFinished(Workout s) {
@@ -309,15 +367,15 @@ public class Step implements TickComponent {
     boolean newStep = false;
     boolean newLap = false;
     double time = s.getTime(Scope.STEP);
+    sampleFix(s);
 
-    // Special handling for distance targets to end on (likely) closest
+    // Distance targets end at the (interpolated or projected) crossing point
     if (durationType == Dimension.DISTANCE) {
-      double distance = s.get(Scope.STEP, durationType);
-      double lapDist = this.durationValue;
-      if (exceedDistance(distance, mPrevTickStepDistance, lapDist, time)) {
+      double[] c = crossing(s, stepStartDistance, this.durationValue);
+      if (c != null) {
+        s.setBoundary(c[0], c[1]);
         newStep = true;
       }
-      mPrevTickStepDistance = distance;
     } else if (durationType == Dimension.TIME) {
       double diff = (time - mPrevTickStepTime) / 2;
       mPrevTickStepTime = time;
@@ -326,12 +384,11 @@ public class Step implements TickComponent {
     }
 
     if (!newStep && this.getAutolap() > 0) {
-      double distance = s.getDistance(Scope.LAP);
-      double lapDist = getAutolap();
-      if (exceedDistance(distance, mPrevTickLapDistance, lapDist, time)) {
+      double[] c = crossing(s, lapStartDistance, getAutolap());
+      if (c != null) {
+        s.setBoundary(c[0], c[1]);
         newLap = true;
       }
-      mPrevTickLapDistance = distance;
     }
     mPrevTickStepTime = time;
 
@@ -387,11 +444,12 @@ public class Step implements TickComponent {
   }
 
   public double getDistance(Workout w, Scope s) {
-    double d = w.getDistance(Scope.ACTIVITY);
+    // While a step/lap is being closed, its numbers are the ones at the crossing point
+    double d = w.hasBoundary() ? w.getBoundaryDistance() : w.getDistance(Scope.ACTIVITY);
     if (s == Scope.STEP) {
-      return d - stepStartDistance;
+      return Math.max(0, d - stepStartDistance);
     } else if (s == Scope.LAP) {
-      return d - lapStartDistance;
+      return Math.max(0, d - lapStartDistance);
     }
     if (BuildConfig.DEBUG) {
       throw new AssertionError();
@@ -400,11 +458,11 @@ public class Step implements TickComponent {
   }
 
   public double getTime(Workout w, Scope s) {
-    double t = w.getTime(Scope.ACTIVITY);
+    double t = w.hasBoundary() ? w.getBoundaryTime() : w.getTime(Scope.ACTIVITY);
     if (s == Scope.STEP) {
-      return t - stepStartTime;
+      return Math.max(0, t - stepStartTime);
     } else if (s == Scope.LAP) {
-      return t - lapStartTime;
+      return Math.max(0, t - lapStartTime);
     }
     if (org.runnerup.BuildConfig.DEBUG) {
       throw new AssertionError();

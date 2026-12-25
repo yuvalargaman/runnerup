@@ -108,6 +108,56 @@ public class Workout implements WorkoutComponent, WorkoutInfo {
     this.tracker = tracker;
   }
 
+  // Exact point (activity time s, activity distance m) where the step/lap that just ended
+  // crossed its target. The next step/lap starts from here, so no metres or seconds are lost to,
+  // or borrowed from, a neighbouring interval. NaN when not set.
+  private double boundaryTime = Double.NaN;
+  private double boundaryDistance = Double.NaN;
+
+  void setBoundary(double activityTime, double activityDistance) {
+    boundaryTime = activityTime;
+    boundaryDistance = activityDistance;
+  }
+
+  boolean hasBoundary() {
+    return !Double.isNaN(boundaryTime);
+  }
+
+  double getBoundaryTime() {
+    return boundaryTime;
+  }
+
+  double getBoundaryDistance() {
+    return boundaryDistance;
+  }
+
+  private void clearBoundary() {
+    boundaryTime = Double.NaN;
+    boundaryDistance = Double.NaN;
+  }
+
+  /** Speed (m/s) to project distance forward from the last GPS fix, 0 if not moving/unknown */
+  double getProjectionSpeed() {
+    if (tracker == null || paused) return 0;
+    return tracker.getProjectionSpeed();
+  }
+
+  /** Seconds since the last GPS fix (capped) */
+  double getSecondsSinceLastFix() {
+    if (tracker == null || paused) return 0;
+    return tracker.getSecondsSinceLastFix();
+  }
+
+  /**
+   * @return ms until the current step (or autolap) is predicted to reach its distance, -1 if none
+   */
+  public long getMsToDistanceBoundary() {
+    if (currentStep == null || paused) return -1;
+    Step leaf = currentStep.getCurrentStep();
+    if (leaf == null) return -1;
+    return leaf.getMsToDistanceBoundary(this);
+  }
+
   public void onInit(Workout w) {
     if (BuildConfig.DEBUG && w != this) {
       throw new AssertionError();
@@ -207,9 +257,11 @@ public class Workout implements WorkoutComponent, WorkoutInfo {
       setCurrentStep(steps.get(currentStepNo));
       currentStep.onStart(Scope.STEP, this);
       currentStep.onStart(Scope.LAP, this);
+      clearBoundary();
     } else {
       // End the workout
       currentStep.onComplete(Scope.ACTIVITY, this);
+      clearBoundary();
       setCurrentStep(null);
       tracker.stop();
     }
@@ -232,6 +284,7 @@ public class Workout implements WorkoutComponent, WorkoutInfo {
       currentStep.onComplete(Scope.LAP, this);
       currentStep.onStart(Scope.LAP, this);
     }
+    clearBoundary();
     emitFeedback();
   }
 
