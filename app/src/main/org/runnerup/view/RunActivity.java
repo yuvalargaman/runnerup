@@ -75,6 +75,7 @@ import org.runnerup.tracker.component.TrackerHRM;
 import org.runnerup.util.Formatter;
 import org.runnerup.util.TickListener;
 import org.runnerup.util.ViewUtil;
+import org.runnerup.workout.Dimension;
 import org.runnerup.workout.Intensity;
 import org.runnerup.workout.Scope;
 import org.runnerup.workout.Step;
@@ -95,26 +96,21 @@ public class RunActivity extends AppCompatActivity implements TickListener {
 
   private Button pauseButton = null;
   private Button newLapButton = null;
-  private TextView activityTime = null;
-  private TextView activityDistance = null;
-  private TextView activityPace = null;
-  private TextView lapTime = null;
-  private TextView lapDistance = null;
-  private TextView lapPace = null;
-  private TextView intervalTime = null;
-  private TextView intervalDistance = null;
-  private TextView intervalPace = null;
-  private TextView currentPace = null;
+  // the big block: current rep (or the whole run when it's a plain run)
+  private TextView repLabel = null;
+  private TextView repBig = null;
+  private TextView repBigLabel = null;
+  private TextView repSecond = null;
+  private TextView repSecondLabel = null;
+  private TextView repPace = null;
+  private TextView repHr = null;
+  private TextView repHrLabel = null;
+  // one small line with the run total
+  private TextView totalLine = null;
   private TextView countdownView = null;
   private ListView workoutList = null;
-  private View tableRowInterval = null;
   private Step currentStep = null;
   private Formatter formatter = null;
-  private TextView activityHr;
-  private TextView lapHr;
-  private TextView intervalHr;
-  private TextView currentHr;
-  private TextView activityHeaderHr;
   private TextView hrDebug;
   // A circular buffer for tap events
   private final long[] mTapArray = {0, 0};
@@ -151,22 +147,15 @@ public class RunActivity extends AppCompatActivity implements TickListener {
     pauseButton = findViewById(R.id.pause_button);
     pauseButton.setOnClickListener(pauseButtonClick);
     newLapButton = findViewById(R.id.new_lap_button);
-    activityHeaderHr = findViewById(R.id.activity_header_hr);
-    activityTime = findViewById(R.id.run_activity_time);
-    activityDistance = findViewById(R.id.run_activity_distance);
-    activityPace = findViewById(R.id.run_activity_pace);
-    activityHr = findViewById(R.id.activity_hr);
-    lapTime = findViewById(R.id.lap_time);
-    lapDistance = findViewById(R.id.lap_distance);
-    lapPace = findViewById(R.id.lap_pace);
-    lapHr = findViewById(R.id.lap_hr);
-    intervalTime = findViewById(R.id.run_interval_time);
-    intervalDistance = findViewById(R.id.intervall_distance);
-    tableRowInterval = findViewById(R.id.table_row_interval);
-    intervalPace = findViewById(R.id.interval_pace);
-    intervalHr = findViewById(R.id.interval_hr);
-    currentPace = findViewById(R.id.current_pace);
-    currentHr = findViewById(R.id.current_hr);
+    repLabel = findViewById(R.id.rep_label);
+    repBig = findViewById(R.id.rep_big);
+    repBigLabel = findViewById(R.id.rep_big_label);
+    repSecond = findViewById(R.id.rep_second);
+    repSecondLabel = findViewById(R.id.rep_second_label);
+    repPace = findViewById(R.id.rep_pace);
+    repHr = findViewById(R.id.rep_hr);
+    repHrLabel = findViewById(R.id.rep_hr_label);
+    totalLine = findViewById(R.id.total_line);
     countdownView = findViewById(R.id.countdown_text_view);
     workoutList = findViewById(R.id.workout_list);
     hrDebug = findViewById(R.id.hr_debug);
@@ -423,13 +412,9 @@ public class RunActivity extends AppCompatActivity implements TickListener {
     if (enabled) {
       pauseButton.setText(org.runnerup.common.R.string.Pause);
       pauseButton.setBackground(AppCompatResources.getDrawable(this, R.drawable.btn_blue));
-      pauseButton.setCompoundDrawablesWithIntrinsicBounds(
-          0, 0, org.runnerup.common.R.drawable.ic_av_pause, 0);
     } else {
       pauseButton.setText(org.runnerup.common.R.string.Resume);
       pauseButton.setBackground(AppCompatResources.getDrawable(this, R.drawable.btn_green));
-      pauseButton.setCompoundDrawablesWithIntrinsicBounds(
-          0, 0, org.runnerup.common.R.drawable.ic_av_play_arrow, 0);
     }
   }
 
@@ -560,68 +545,13 @@ public class RunActivity extends AppCompatActivity implements TickListener {
       }
 
       setPauseButtonEnabled(!workout.isPaused());
-      double ad = workout.getDistance(Scope.ACTIVITY);
-      double at = workout.getTime(Scope.ACTIVITY);
-      double ap = workout.getSpeed(Scope.ACTIVITY);
-      activityTime.setText(formatter.formatElapsedTime(Formatter.Format.TXT_SHORT, Math.round(at)));
-      activityDistance.setText(
-          formatter.formatDistance(Formatter.Format.TXT_SHORT, Math.round(ad)));
-      activityPace.setText(formatter.formatVelocityByPreferredUnit(Formatter.Format.TXT_SHORT, ap));
-
-      double ld = workout.getDistance(Scope.LAP);
-      double lt = workout.getTime(Scope.LAP);
-      double lp = workout.getSpeed(Scope.LAP);
-      lapTime.setText(formatter.formatElapsedTime(Formatter.Format.TXT_SHORT, Math.round(lt)));
-      lapDistance.setText(formatter.formatDistance(Formatter.Format.TXT_LONG, Math.round(ld)));
-      lapPace.setText(formatter.formatVelocityByPreferredUnit(Formatter.Format.TXT_SHORT, lp));
-
-      if (tableRowInterval != null
-          && this.currentStep != null
-          && workout.getWorkoutType() != Constants.WORKOUT_TYPE.BASIC
-          && this.currentStep.getIntensity() == Intensity.ACTIVE) {
-        double id = workout.getDistance(Scope.STEP);
-        double it = workout.getTime(Scope.STEP);
-        double ip = workout.getSpeed(Scope.STEP);
-
-        tableRowInterval.setVisibility(View.VISIBLE);
-        intervalTime.setText(
-            formatter.formatElapsedTime(Formatter.Format.TXT_SHORT, Math.round(it)));
-        intervalDistance.setText(
-            formatter.formatDistance(Formatter.Format.TXT_LONG, Math.round(id)));
-        intervalPace.setText(
-            formatter.formatVelocityByPreferredUnit(Formatter.Format.TXT_SHORT, ip));
-      } else {
-        // Do not show Interval Step row if no reason
-        tableRowInterval.setVisibility(View.GONE);
-      }
-
-      double cp = workout.getSpeed(Scope.CURRENT);
-      currentPace.setText(formatter.formatVelocityByPreferredUnit(Formatter.Format.TXT_SHORT, cp));
+      updateRepBlock();
 
       if (mTracker.isComponentConnected(TrackerHRM.NAME)) {
-        double ahr = workout.getHeartRate(Scope.ACTIVITY);
-        double ihr = workout.getHeartRate(Scope.STEP);
-        double lhr = workout.getHeartRate(Scope.LAP);
-        double chr = workout.getHeartRate(Scope.CURRENT);
-        lapHr.setText(formatter.formatHeartRate(Formatter.Format.TXT_SHORT, lhr));
-        intervalHr.setText(formatter.formatHeartRate(Formatter.Format.TXT_SHORT, ihr));
-        currentHr.setText(formatter.formatHeartRate(Formatter.Format.TXT_SHORT, chr));
-        activityHr.setText(formatter.formatHeartRate(Formatter.Format.TXT_SHORT, ahr));
-        activityHr.setVisibility(View.VISIBLE);
-        lapHr.setVisibility(View.VISIBLE);
-        intervalHr.setVisibility(View.VISIBLE);
-        currentHr.setVisibility(View.VISIBLE);
-        activityHeaderHr.setVisibility(View.VISIBLE);
         if (hrDebug != null) {
           hrDebug.setVisibility(View.VISIBLE);
           mTracker.setHrDebug(hrDebug);
         }
-      } else {
-        activityHr.setVisibility(View.GONE);
-        lapHr.setVisibility(View.GONE);
-        intervalHr.setVisibility(View.GONE);
-        currentHr.setVisibility(View.GONE);
-        activityHeaderHr.setVisibility(View.GONE);
       }
 
       Step curr = workout.getCurrentStep();
@@ -630,6 +560,81 @@ public class RunActivity extends AppCompatActivity implements TickListener {
         currentStep = curr;
         workoutList.setSelection(getPosition(workoutRows, currentStep));
       }
+    }
+  }
+
+  /**
+   * Big block: in an interval workout, the current step (what is left of it as the big number,
+   * then the other of time/distance, and pace). In a plain run, the whole run. Run totals go on
+   * one small line under it.
+   */
+  private void updateRepBlock() {
+    Step step = workout.getCurrentStep();
+    boolean structured = step != null && workout.getWorkoutType() != Constants.WORKOUT_TYPE.BASIC;
+    Scope scope = structured ? Scope.STEP : Scope.ACTIVITY;
+    Dimension dur = structured ? step.getDurationType() : null;
+    double d = workout.getDistance(scope);
+    double t = workout.getTime(scope);
+    double v = workout.getSpeed(scope);
+
+    String label = "";
+    if (structured) {
+      label = getString(step.getIntensity().getTextId());
+      if (dur != null) {
+        label +=
+            "  ·  " + formatter.format(Formatter.Format.TXT_SHORT, dur, step.getDurationValue());
+      }
+    }
+    repLabel.setText(label);
+    repLabel.setVisibility(structured ? View.VISIBLE : View.GONE);
+
+    String toGo = getString(R.string.to_go);
+    if (dur == Dimension.DISTANCE) {
+      // round up, so it only reads 0 m at the crossing
+      long left = (long) Math.ceil(workout.getRemaining(Scope.STEP, Dimension.DISTANCE));
+      repBig.setText(formatter.formatDistance(Formatter.Format.TXT_LONG, left));
+      repBigLabel.setText(toGo);
+      repSecond.setText(formatter.formatElapsedTime(Formatter.Format.TXT_SHORT, Math.round(t)));
+      repSecondLabel.setText(org.runnerup.common.R.string.time);
+    } else if (dur == Dimension.TIME) {
+      long left = (long) Math.ceil(workout.getRemaining(Scope.STEP, Dimension.TIME));
+      repBig.setText(formatter.formatElapsedTime(Formatter.Format.TXT_SHORT, left));
+      repBigLabel.setText(toGo);
+      repSecond.setText(formatter.formatDistance(Formatter.Format.TXT_LONG, Math.round(d)));
+      repSecondLabel.setText(org.runnerup.common.R.string.distance);
+    } else {
+      repBig.setText(
+          formatter.formatDistance(
+              structured ? Formatter.Format.TXT_LONG : Formatter.Format.TXT_SHORT,
+              Math.round(d)));
+      repBigLabel.setText(org.runnerup.common.R.string.distance);
+      repSecond.setText(formatter.formatElapsedTime(Formatter.Format.TXT_SHORT, Math.round(t)));
+      repSecondLabel.setText(org.runnerup.common.R.string.time);
+    }
+    repPace.setText(formatter.formatVelocityByPreferredUnit(Formatter.Format.TXT_SHORT, v));
+
+    if (mTracker.isComponentConnected(TrackerHRM.NAME)) {
+      repHr.setText(
+          formatter.formatHeartRate(Formatter.Format.TXT_SHORT, workout.getHeartRate(scope)));
+      repHr.setVisibility(View.VISIBLE);
+      repHrLabel.setVisibility(View.VISIBLE);
+    } else {
+      repHr.setVisibility(View.GONE);
+      repHrLabel.setVisibility(View.GONE);
+    }
+
+    if (structured) {
+      totalLine.setText(
+          getString(org.runnerup.common.R.string.Total)
+              + "  "
+              + formatter.formatDistance(
+                  Formatter.Format.TXT_SHORT, Math.round(workout.getDistance(Scope.ACTIVITY)))
+              + "  ·  "
+              + formatter.formatElapsedTime(
+                  Formatter.Format.TXT_SHORT, Math.round(workout.getTime(Scope.ACTIVITY))));
+      totalLine.setVisibility(View.VISIBLE);
+    } else {
+      totalLine.setVisibility(View.GONE);
     }
   }
 

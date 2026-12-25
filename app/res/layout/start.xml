@@ -41,6 +41,15 @@
             android:minHeight="48dp"
             android:spinnerMode="dropdown" />
 
+        <ImageButton
+            android:id="@+id/settings_button"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="end"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/Settings"
+            app:srcCompat="@drawable/ic_tab_settings_24dp" />
+
     </androidx.appcompat.widget.Toolbar>
 
     <RelativeLayout
@@ -48,18 +57,29 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
+        <!-- Hidden: the tabs are now picked from the list below -->
         <com.google.android.material.tabs.TabLayout
             android:id="@+id/start_tabs"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_alignParentTop="true"
-            android:minWidth="48dp"
-            android:minHeight="48dp" />
+            android:visibility="gone" />
+
+        <Spinner
+            android:id="@+id/start_mode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:layout_marginStart="@dimen/activity_margin"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="@dimen/activity_margin"
+            android:minHeight="56dp"
+            android:spinnerMode="dropdown" />
 
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_below="@id/start_tabs">
+            android:layout_below="@id/start_mode">
 
             <include layout="@layout/start_basic" />
 

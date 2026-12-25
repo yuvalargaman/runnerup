@@ -18,4 +18,7 @@
     <string name="_sign_plus" translatable="false">+</string>
     <string name="_sign_minus" translatable="false">-</string>
     <string name="path_simplification_default_tolerance" translatable="false">3</string>
+    <string name="to_go" translatable="false">to go</string>
+    <string name="free_run" translatable="false">Free run</string>
+    <string name="quick_intervals" translatable="false">Quick intervals</string>
 </resources>

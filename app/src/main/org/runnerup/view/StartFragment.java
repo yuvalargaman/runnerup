@@ -166,6 +166,17 @@ public class StartFragment extends Fragment implements TickListener, GpsInformat
   TitleSpinner intervalRestDistance = null;
   AudioSchemeListAdapter intervalAudioListAdapter = null;
 
+  // One list for picking what to run: free run, quick intervals, the saved workouts, manage.
+  // It drives the (hidden) Basic/Interval/Advanced tabs, which still hold the settings.
+  private static final String MODE_BASIC = "basic";
+  private static final String MODE_INTERVAL = "interval";
+  private static final String MODE_WORKOUT = "workout";
+  private static final String PREF_START_MODE = "pref_start_mode";
+  android.widget.Spinner modeSpinner = null;
+  ArrayAdapter<String> modeAdapter = null;
+  private int modePosition = 0;
+  private boolean modeReloading = false;
+
   TitleSpinner advancedWorkoutSpinner = null;
   WorkoutListAdapter advancedWorkoutListAdapter = null;
   Workout advancedWorkout = null;
@@ -347,10 +358,33 @@ public class StartFragment extends Fragment implements TickListener, GpsInformat
       if (i.hasExtra("mode")) {
         if (Objects.equals(i.getStringExtra("mode"), TAB_ADVANCED)) {
           tabLayout.selectTab(tabLayout.getTabAt(2));
+          saveStartMode(MODE_WORKOUT);
           i.removeExtra("mode");
         }
       }
     }
+
+    view.findViewById(R.id.settings_button)
+        .setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
+
+    modeSpinner = view.findViewById(R.id.start_mode);
+    modeAdapter =
+        new ArrayAdapter<>(
+            context, android.R.layout.simple_spinner_dropdown_item, new ArrayList<>());
+    modeSpinner.setAdapter(modeAdapter);
+    modeSpinner.setOnItemSelectedListener(
+        new AdapterView.OnItemSelectedListener() {
+          @Override
+          public void onItemSelected(AdapterView<?> parent, View v, int position, long id) {
+            if (!modeReloading) {
+              onModeSelected(position);
+            }
+          }
+
+          @Override
+          public void onNothingSelected(AdapterView<?> parent) {}
+        });
+    reloadModes();
 
     updateTargetView();
 
@@ -473,6 +507,7 @@ public class StartFragment extends Fragment implements TickListener, GpsInformat
     if (!currentWorkoutName.isEmpty() && advancedWorkoutSpinner != null) {
       advancedWorkoutSpinner.setValue(currentWorkoutName);
     }
+    reloadModes();
     hrZonesAdapter.reload();
     simpleTargetHrz.setAdapter(hrZonesAdapter);
     if (!hrZonesAdapter.hrZones.isConfigured()) {
@@ -709,6 +744,80 @@ public class StartFragment extends Fragment implements TickListener, GpsInformat
               }
             })
         .show();
+  }
+
+  private void saveStartMode(String mode) {
+    PreferenceManager.getDefaultSharedPreferences(requireContext())
+        .edit()
+        .putString(PREF_START_MODE, mode)
+        .apply();
+  }
+
+  /** Rebuild the start list (saved workouts may have changed) and select the last used entry. */
+  private void reloadModes() {
+    if (modeSpinner == null) {
+      return;
+    }
+    SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+    List<String> items = new ArrayList<>();
+    items.add(getString(R.string.free_run));
+    items.add(getString(R.string.quick_intervals));
+    int manage = advancedWorkoutListAdapter.getCount() - 1;
+    for (int p = 0; p < manage; p++) {
+      items.add(advancedWorkoutListAdapter.getItem(p).toString());
+    }
+    items.add(advancedWorkoutListAdapter.getItem(manage).toString());
+
+    int pos = 0;
+    String mode = prefs.getString(PREF_START_MODE, MODE_BASIC);
+    if (MODE_INTERVAL.equals(mode)) {
+      pos = 1;
+    } else if (MODE_WORKOUT.equals(mode)) {
+      String name = prefs.getString(getString(R.string.pref_advanced_workout), "");
+      int idx = items.indexOf(name);
+      if (idx >= 2 && idx < items.size() - 1) {
+        pos = idx;
+      }
+    }
+
+    modeReloading = true;
+    modeAdapter.clear();
+    modeAdapter.addAll(items);
+    modeAdapter.notifyDataSetChanged();
+    modeSpinner.setSelection(pos, false);
+    modeReloading = false;
+    onModeSelected(pos);
+  }
+
+  private void onModeSelected(int position) {
+    int last = modeAdapter.getCount() - 1;
+    if (position == last) {
+      // "Manage workouts..."
+      modeReloading = true;
+      modeSpinner.setSelection(modePosition, false);
+      modeReloading = false;
+      startActivity(new Intent(requireContext(), ManageWorkoutsActivity.class));
+      return;
+    }
+    modePosition = position;
+    int tab;
+    if (position == 0) {
+      tab = 0;
+      saveStartMode(MODE_BASIC);
+    } else if (position == 1) {
+      tab = 1;
+      saveStartMode(MODE_INTERVAL);
+    } else {
+      tab = 2;
+      advancedWorkoutSpinner.setValue(modeAdapter.getItem(position));
+      saveStartMode(MODE_WORKOUT);
+    }
+    if (tabLayout.getSelectedTabPosition() != tab) {
+      tabLayout.selectTab(tabLayout.getTabAt(tab));
+    } else {
+      setWorkoutTabVisibility(tab);
+      updateView();
+    }
   }
 
   private String getSelectedTabTag() {
