@@ -132,12 +132,7 @@ public class Tracker extends Service implements LocationListenerCompat, Constant
 
   // Extra workout ticks: one at every fix and one at the predicted end of a distance step,
   // so a step ends (and the cue is played) at the crossing, not at the next 500 ms UI tick.
-  private final Runnable mWorkoutTick =
-      () -> {
-        if (workout != null && state.get() == TrackerState.STARTED) {
-          workout.onTick();
-        }
-      };
+  private final Runnable mWorkoutTick = this::workoutTick;
 
   private SQLiteDatabase mDB = null;
   private PersistentGpsLoggerListener mDBWriter = null;
@@ -765,6 +760,12 @@ public class Tracker extends Service implements LocationListenerCompat, Constant
         mLastLocationStarted = arg0;
         scheduleWorkoutTicks();
       }
+    }
+  }
+
+  private void workoutTick() {
+    if (workout != null && state.get() == TrackerState.STARTED) {
+      workout.onTick();
     }
   }
 
